@@ -1,5 +1,5 @@
 {
   "schema": 1,
-  "enabled": false,
-  "endpoint": null
+  "enabled": true,
+  "endpoint": "https://lumia-survivor-playlogs.maranggumi.chatgpt.site/v1/runs"
 }
