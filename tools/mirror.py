@@ -1,8 +1,17 @@
 """GitHub Actions scheduled mirror; allowlisted public data only. No third-party packages."""
-import json, os, pathlib, urllib.request, sys
+import json, pathlib, re, urllib.request
 ROOT=pathlib.Path.cwd()
 URL='https://lumia-survivor-playlogs.maranggumi.chatgpt.site/v1/feed?after='
 HEROES='hyunwoo bianca blair aiden vanya tia katja haze twins eva magnus'.split()
+BASE={'seq','hero','outcome','seconds','kills'}
+BUILD={'buildVersion','buildSequence'}
+def validate_row(r,last):
+    if type(r) is not dict or set(r) not in (BASE,BASE|BUILD):raise ValueError('Unexpected fields')
+    if not all(type(r[k]) is int for k in ('seq','seconds','kills')):raise ValueError('Invalid integers')
+    if not(last<r['seq']<=10**12 and r['hero'] in HEROES and r['outcome'] in ('win','loss','withdraw') and 0<=r['seconds']<=86400 and 0<=r['kills']<=1000000):raise ValueError('Invalid row')
+    if 'buildVersion' in r and not(type(r['buildVersion']) is str and len(r['buildVersion'])<=40
+        and re.fullmatch(r'[0-9]{1,5}(?:\.[0-9]{1,6}){1,3}(?:-(?:r|hotfix\.)[1-9][0-9]{0,3})?',r['buildVersion'])
+        and type(r['buildSequence']) is int and 1<=r['buildSequence']<=2147483647):raise ValueError('Invalid build')
 def main():
     cursor=ROOT/'mirror-cursor.json'
     start=int(json.loads(cursor.read_text())['after']) if cursor.exists() else 0
@@ -14,12 +23,10 @@ def main():
             raw=response.read(64001)
         if len(raw)>64000:raise ValueError('Feed too large')
         data=json.loads(raw);rows=data['runs']
-        if data['schema']!=1 or data['version']!='0.01-alpha' or type(rows)!=list or len(rows)>200:raise ValueError('Schema mismatch')
+        if set(data)!={'schema','version','runs'} or type(data['schema']) is not int or data['schema']!=1 or data['version']!='0.01-alpha' or type(rows)!=list or len(rows)>200:raise ValueError('Schema mismatch')
         if not rows:break
-        first=last
         for r in rows:
-            if set(r)!=set('seq hero outcome seconds kills'.split()) or not all(type(r[k]) is int for k in ('seq','seconds','kills')):raise ValueError('Unexpected fields')
-            if not(last<r['seq']<=10**12 and r['hero'] in HEROES and r['outcome'] in ('win','loss','withdraw') and 0<=r['seconds']<=86400 and 0<=r['kills']<=1000000):raise ValueError('Invalid row')
+            validate_row(r,last)
             last=r['seq']
         dest=ROOT/'summaries'/f"{rows[0]['seq']:012d}-{last:012d}.json"
         dest.parent.mkdir(exist_ok=True)
